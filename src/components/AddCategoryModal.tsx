@@ -3,13 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 type Props = {
+  category?: { id: string; name: string }; // give a category to rename it, leave out to add
   // Return an error message to show in the form, or nothing when the save worked.
   onSave: (name: string) => Promise<string | void>;
   onClose: () => void;
 };
 
-export default function AddCategoryModal({ onSave, onClose }: Props) {
-  const [name, setName] = useState("");
+export default function AddCategoryModal({ category, onSave, onClose }: Props) {
+  const editing = !!category;
+  const [name, setName] = useState(category?.name ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,7 +56,7 @@ export default function AddCategoryModal({ onSave, onClose }: Props) {
         className="w-full max-w-sm space-y-4 rounded-xl bg-[#fcf6f2] p-6 text-[#7d0e41] shadow-lg"
       >
         <h2 id="add-category-title" className="text-xl font-bold">
-          Add category
+          {editing ? "Edit category" : "Add category"}
         </h2>
 
         <div>
@@ -91,7 +93,7 @@ export default function AddCategoryModal({ onSave, onClose }: Props) {
             disabled={saving}
             className="rounded-md bg-[#7d0e41] px-4 py-2 font-semibold text-white hover:bg-[#aa5e78] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d0e41] disabled:opacity-60"
           >
-            {saving ? "Saving..." : "Save category"}
+            {saving ? "Saving..." : editing ? "Save changes" : "Save category"}
           </button>
         </div>
       </form>

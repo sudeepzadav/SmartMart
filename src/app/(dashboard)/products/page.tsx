@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import PageHeader from "@/components/PageHeader";
-import DataTable from "@/components/DataTable";
 import AddProductModal from "@/components/AddProductModal";
 import type {
   CategoryOption,
@@ -9,7 +8,8 @@ import type {
   ProductRecord,
 } from "@/components/AddProductModal";
 
-const columns = ["Barcode", "Name", "Category", "Price (Rs)", "Cost (Rs)", "Stock"];
+const th = "px-4 py-3 text-left text-sm font-medium text-[#6b4455]";
+const td = "px-4 py-3 text-sm";
 
 export default function Page() {
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -17,6 +17,7 @@ export default function Page() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<ProductRecord | null>(null);
 
   // Load the saved products and categories from the database.
   useEffect(() => {
@@ -42,17 +43,8 @@ export default function Page() {
     };
   }, []);
 
-  const rows: (string | number)[][] = products.map((p) => [
-    p.barcode || "-",
-    p.name,
-    p.categoryName || "-",
-    p.price,
-    p.costPrice,
-    p.stock,
-  ]);
-
-  // Returns an error message for the form, or nothing when saved.
-  async function handleSave(p: NewProduct): Promise<string | void> {
+  // Add a new product. Returns an error message for the form, or nothing when saved.
+  async function handleCreate(p: NewProduct): Promise<string | void> {
     try {
       const res = await fetch("/api/products", {
         method: "POST",
@@ -68,6 +60,25 @@ export default function Page() {
     }
   }
 
+  // Save changes to an existing product.
+  async function handleUpdate(p: NewProduct): Promise<string | void> {
+    if (!editing) return;
+    try {
+      const res = await fetch(`/api/products/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(p),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return data.error ?? "Could not save the changes.";
+      const saved = data as ProductRecord;
+      setProducts((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      setEditing(null);
+    } catch {
+      return "Network error. Please try again.";
+    }
+  }
+
   return (
     <div className="text-[#7d0e41]">
       <PageHeader
@@ -78,7 +89,42 @@ export default function Page() {
       />
 
       <div className="overflow-x-auto rounded-xl border border-[#d49b9a] bg-white p-2 text-[#7d0e41] shadow-sm">
-        <DataTable columns={columns} rows={rows} />
+        <table className="w-full">
+          <thead className="border-b border-[#f4d9cd]">
+            <tr>
+              <th className={th}>Barcode</th>
+              <th className={th}>Name</th>
+              <th className={th}>Category</th>
+              <th className={th}>Price (Rs)</th>
+              <th className={th}>Cost (Rs)</th>
+              <th className={th}>Stock</th>
+              <th className={th}>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((p) => (
+              <tr key={p.id} className="border-b border-[#f4d9cd] last:border-0">
+                <td className={td}>{p.barcode || "-"}</td>
+                <td className={td}>{p.name}</td>
+                <td className={td}>{p.categoryName || "-"}</td>
+                <td className={td}>{p.price}</td>
+                <td className={td}>{p.costPrice}</td>
+                <td className={td}>{p.stock}</td>
+                <td className={`${td} text-right`}>
+                  <button
+                    onClick={() => setEditing(p)}
+                    aria-label={`Edit ${p.name}`}
+                    className="rounded-md border border-[#aa5e78] px-3 py-1 text-xs font-medium text-[#7d0e41] hover:border-[#7d0e41] hover:bg-[#f4d9cd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d0e41]"
+                  >
+                    Edit
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         {loading && <p className="p-3 text-sm">Loading products...</p>}
         {!loading && !loadError && products.length === 0 && (
           <p className="p-3 text-sm">No products yet. Click Add product to start.</p>
@@ -90,12 +136,17 @@ export default function Page() {
         )}
       </div>
 
-      {adding && (
+      {(adding || editing) && (
         <AddProductModal
+          key={editing?.id ?? "new"}
+          product={editing ?? undefined}
           existing={products}
           categories={categories}
-          onSave={handleSave}
-          onClose={() => setAdding(false)}
+          onSave={editing ? handleUpdate : handleCreate}
+          onClose={() => {
+            setAdding(false);
+            setEditing(null);
+          }}
         />
       )}
     </div>

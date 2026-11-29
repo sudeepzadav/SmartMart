@@ -79,8 +79,14 @@ export default function BillReceipt({ bill, store, onNewSale }: Props) {
           </div>
           <div className="flex justify-between">
             <dt>Paid by</dt>
-            <dd>{bill.method}</dd>
+            <dd>{bill.method === "Credit" ? "Credit (udhar)" : bill.method}</dd>
           </div>
+          {bill.method === "Credit" && bill.customerBalance !== undefined && (
+            <div className="flex justify-between font-semibold">
+              <dt>Total balance due</dt>
+              <dd>{fmt(bill.customerBalance)}</dd>
+            </div>
+          )}
           {bill.tendered !== null && (
             <>
               <div className="flex justify-between">

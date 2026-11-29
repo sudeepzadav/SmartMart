@@ -8,7 +8,7 @@ export type Product = {
 };
 export type CartLine = Product & { qty: number };
 
-export type PayMethod = "Cash" | "Card" | "QR";
+export type PayMethod = "Cash" | "Card" | "QR" | "Credit";
 export type DiscountType = "amount" | "percent";
 
 export type Totals = {
@@ -27,6 +27,15 @@ export type Bill = {
   method: PayMethod;
   tendered: number | null;
   change: number;
+  customerBalance?: number; // what the customer owes after a credit (udhar) sale
+};
+
+// A saved customer, offered in the customer picker.
+export type CustomerOption = {
+  id: string;
+  name: string;
+  phone: string | null;
+  balance: number; // credit (udhar) owed now
 };
 
 export type ScanStatus = { ok: boolean; text: string } | null;

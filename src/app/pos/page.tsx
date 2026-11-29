@@ -14,6 +14,7 @@ import type { StoreSettings } from "@/lib/settings-types";
 import type {
   Bill,
   CartLine,
+  CustomerOption,
   DiscountType,
   PayMethod,
   Product,
@@ -32,7 +33,9 @@ export default function PosPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [status, setStatus] = useState<ScanStatus>(null);
 
-  const [customer, setCustomer] = useState("");
+  // Saved customers, and the one chosen for this sale (needed for credit / udhar).
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [customerId, setCustomerId] = useState("");
   const [discountType, setDiscountType] =
     useState<DiscountType>("amount");
   const [discountValue, setDiscountValue] = useState("");
@@ -157,6 +160,24 @@ export default function PosPage() {
       cancelled = true;
     };
   }, []);
+
+  // Load the saved customers (for the customer picker).
+  async function refreshCustomers() {
+    try {
+      const res = await fetch("/api/customers", { cache: "no-store" });
+      if (!res.ok) return;
+      const list: CustomerOption[] = await res.json();
+      setCustomers(list);
+    } catch (error) {
+      console.error("Could not load customers:", error);
+    }
+  }
+
+  useEffect(() => {
+    refreshCustomers();
+  }, []);
+
+  const selectedCustomer = customers.find((c) => c.id === customerId);
 
   // Refresh product stock after a completed sale.
   async function refreshProducts() {
@@ -346,6 +367,14 @@ export default function PosPage() {
       return;
     }
 
+    if (method === "Credit" && !selectedCustomer) {
+      setStatus({
+        ok: false,
+        text: "Choose the customer who is taking credit (udhar).",
+      });
+      return;
+    }
+
     setSaving(true);
     setStatus(null);
 
@@ -366,11 +395,13 @@ export default function PosPage() {
               ? "CASH"
               : method === "Card"
                 ? "CARD"
-                : "QR",
+                : method === "QR"
+                  ? "QR"
+                  : "CREDIT",
 
           discountType,
           discountValue,
-          customerName: customer.trim(),
+          customerId: customerId || undefined,
 
           tendered:
             method === "Cash" ? tenderedNum : null,
@@ -402,7 +433,7 @@ export default function PosPage() {
           ? new Date(savedSale.createdAt).toLocaleString("en-GB")
           : new Date().toLocaleString("en-GB"),
 
-        customer: customer.trim(),
+        customer: selectedCustomer?.name ?? "",
 
         lines: cart,
 
@@ -421,12 +452,15 @@ export default function PosPage() {
           method === "Cash" ? tenderedNum : null,
 
         change: savedSale.change,
+
+        // After a credit sale: what this customer owes in total now.
+        customerBalance: data.customerBalance,
       };
 
       setBill(newBill);
       setBillCounter((n) => n + 1);
 
-      await refreshProducts();
+      await Promise.all([refreshProducts(), refreshCustomers()]);
     } catch (error) {
       console.error("Sale error:", error);
 
@@ -447,7 +481,7 @@ export default function PosPage() {
   function startNewSale() {
     setBill(null);
     setCart([]);
-    setCustomer("");
+    setCustomerId("");
     setDiscountValue("");
     setDiscountType("amount");
     setMethod("Cash");
@@ -482,8 +516,9 @@ export default function PosPage() {
         <CartPanel
           cart={cart}
           totals={totals}
-          customer={customer}
-          onCustomerChange={setCustomer}
+          customers={customers}
+          customerId={customerId}
+          onCustomerIdChange={setCustomerId}
           discountType={discountType}
           onDiscountTypeChange={setDiscountType}
           discountValue={discountValue}

@@ -29,6 +29,7 @@ export type NewProduct = {
 };
 
 type Props = {
+  product?: ProductRecord; // give a product to edit it, leave out to add a new one
   existing: ProductRecord[]; // used to block a duplicate barcode
   categories: CategoryOption[];
   // Return an error message to show in the form, or nothing when the save worked.
@@ -71,18 +72,24 @@ function Field({
 }
 
 export default function AddProductModal({
+  product,
   existing,
   categories,
   onSave,
   onClose,
 }: Props) {
-  const [barcode, setBarcode] = useState("");
-  const [name, setName] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [price, setPrice] = useState("");
-  const [costPrice, setCostPrice] = useState("");
-  const [stock, setStock] = useState("");
-  const [lowStockAt, setLowStockAt] = useState("5");
+  const editing = !!product;
+  const [barcode, setBarcode] = useState(product?.barcode ?? "");
+  const [name, setName] = useState(product?.name ?? "");
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
+  const [price, setPrice] = useState(product ? String(product.price) : "");
+  const [costPrice, setCostPrice] = useState(
+    product && product.costPrice > 0 ? String(product.costPrice) : ""
+  );
+  const [stock, setStock] = useState(product ? String(product.stock) : "");
+  const [lowStockAt, setLowStockAt] = useState(
+    product ? String(product.lowStockAt) : "5"
+  );
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -91,13 +98,14 @@ export default function AddProductModal({
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    barcodeRef.current?.focus(); // ready for the scanner straight away
+    // New product: ready for the scanner. Editing: start on the name.
+    (editing ? nameRef : barcodeRef).current?.focus();
     function onKey(e: globalThis.KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, editing]);
 
   // A barcode scanner types the code and presses Enter. Don't submit the form
   // on that Enter; just move on to the next field.
@@ -111,7 +119,7 @@ export default function AddProductModal({
   function validate(): Errors {
     const err: Errors = {};
     const b = barcode.trim();
-    if (b && existing.some((p) => p.barcode === b))
+    if (b && existing.some((p) => p.barcode === b && p.id !== product?.id))
       err.barcode = "This barcode already belongs to another product.";
     if (!name.trim()) err.name = "Name is required.";
     if (!(parseFloat(price) > 0)) err.price = "Enter a price greater than 0.";
@@ -164,13 +172,17 @@ export default function AddProductModal({
         className="max-h-full w-full max-w-lg space-y-4 overflow-y-auto rounded-xl bg-[#fcf6f2] p-6 text-[#7d0e41] shadow-lg"
       >
         <h2 id="add-product-title" className="text-xl font-bold">
-          Add product
+          {editing ? "Edit product" : "Add product"}
         </h2>
 
         <Field
           id="barcode"
           label="Barcode (scan or type)"
-          hint="Leave empty if the item has no barcode. A code is made for it."
+          hint={
+            editing
+              ? "Leave empty to give it a new internal code."
+              : "Leave empty if the item has no barcode. A code is made for it."
+          }
           error={errors.barcode}
         >
           <input
@@ -311,7 +323,7 @@ export default function AddProductModal({
             disabled={saving}
             className="rounded-md bg-[#7d0e41] px-4 py-2 font-semibold text-white hover:bg-[#aa5e78] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d0e41] disabled:opacity-60"
           >
-            {saving ? "Saving..." : "Save product"}
+            {saving ? "Saving..." : editing ? "Save changes" : "Save product"}
           </button>
         </div>
       </form>

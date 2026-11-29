@@ -1,138 +1,192 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getSession } from "@/lib/session";
+import { getCashier } from "@/lib/Cashier";
+import { getSettings } from "@/lib/settings";
 import { calcTotals, round2 } from "@/app/pos/lib";
 import type { CartLine, DiscountType } from "@/app/pos/types";
 
 class SaleError extends Error {}
 
-type Body = {
-  items?: { productId: string; quantity: number }[];
-  paymentMethod?: "CASH" | "CARD" | "QR";
-  discountType?: DiscountType;
-  discountValue?: string | number;
-  customerName?: string;
-  tendered?: number | null;
-};
+const METHODS = ["CASH", "CARD", "QR", "CREDIT"] as const;
+type Method = (typeof METHODS)[number];
+const DISCOUNTS: DiscountType[] = ["amount", "percent"];
 
-const OBJECT_ID = /^[a-f0-9]{24}$/i;
-
-export async function POST(request: Request) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export async function POST(req: Request) {
+  const cashier = await getCashier();
+  if (!cashier) {
+    return NextResponse.json({ error: "You are not signed in." }, { status: 401 });
   }
 
-  const body: Body | null = await request.json().catch(() => null);
-  const method = body?.paymentMethod;
-
-  if (
-    !body?.items?.length ||
-    (method !== "CASH" && method !== "CARD" && method !== "QR")
-  ) {
-    return NextResponse.json({ error: "Invalid sale" }, { status: 400 });
-  }
-
-  // Merge duplicate lines and validate quantities
-  const qtyById = new Map<string, number>();
-  for (const item of body.items) {
-    const qty = Number(item.quantity);
-    if (!OBJECT_ID.test(String(item.productId)) || !Number.isInteger(qty) || qty < 1) {
-      return NextResponse.json({ error: "Invalid item" }, { status: 400 });
-    }
-    qtyById.set(item.productId, (qtyById.get(item.productId) ?? 0) + qty);
-  }
-
-  const discountType: DiscountType =
-    body.discountType === "percent" ? "percent" : "amount";
-  const discountValue = String(body.discountValue ?? "");
-  const customerName = (body.customerName ?? "").trim().slice(0, 100);
-
+  let body: Record<string, unknown>;
   try {
-    // Needs a MongoDB replica set (you already set up rs0)
-    const sale = await db.$transaction(async (tx) => {
-      const products = await tx.product.findMany({
-        where: { id: { in: [...qtyById.keys()] }, active: true },
-      });
-      if (products.length !== qtyById.size) {
-        throw new SaleError("A product in the cart is no longer available");
-      }
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+  const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
 
-      // Prices come from the database. VAT and discount are worked out here
-      // with the same calcTotals the counter screen uses, so the numbers match.
-      const lines: CartLine[] = products.map((p) => ({
-        sku: p.id,
-        barcode: p.barcode ?? "",
-        name: p.name,
-        price: p.price,
-        qty: qtyById.get(p.id)!,
-      }));
-      const totals = calcTotals(lines, discountType, discountValue);
+  // ---- Validate the request (never trust the browser) ----
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const qtyById = new Map<string, number>();
+  for (const it of rawItems as Record<string, unknown>[]) {
+    const id = String(it?.productId ?? "");
+    const qty = Number(it?.quantity);
+    if (!/^[a-f0-9]{24}$/i.test(id)) return bad("Invalid product in the cart.");
+    if (!Number.isInteger(qty) || qty < 1 || qty > 10000) return bad("Invalid quantity.");
+    qtyById.set(id, (qtyById.get(id) ?? 0) + qty);
+  }
+  if (qtyById.size === 0) return bad("The cart is empty.");
 
-      let amountPaid = totals.total;
-      if (method === "CASH") {
-        amountPaid = Number(body.tendered);
-        if (!Number.isFinite(amountPaid) || amountPaid < totals.total) {
-          throw new SaleError("Cash received is less than the total");
-        }
-      }
+  const method = String(body.paymentMethod ?? "") as Method;
+  if (!METHODS.includes(method)) return bad("Invalid payment method.");
+  const discountType = String(body.discountType ?? "amount") as DiscountType;
+  if (!DISCOUNTS.includes(discountType)) return bad("Invalid discount type.");
+  const discountValue = String(body.discountValue ?? "");
 
-      // Reduce stock only if enough is left
-      for (const line of lines) {
-        const result = await tx.product.updateMany({
-          where: { id: line.sku, stock: { gte: line.qty } },
-          data: { stock: { decrement: line.qty } },
+  const customerId = String(body.customerId ?? "").trim();
+  if (customerId && !/^[a-f0-9]{24}$/i.test(customerId)) return bad("Invalid customer.");
+  if (method === "CREDIT" && !customerId)
+    return bad("Choose the customer who is taking credit (udhar).");
+
+  const tenderedRaw = body.tendered;
+  const settings = await getSettings();
+
+  // Retry a few times in case two sales ask for the same receipt number at once.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const result = await db.$transaction(async (tx) => {
+        const customer = customerId
+          ? await tx.customer.findFirst({
+              where: { id: customerId, active: true },
+              select: { id: true, name: true },
+            })
+          : null;
+        if (customerId && !customer) throw new SaleError("Customer not found.");
+
+        const ids = Array.from(qtyById.keys());
+        const products = await tx.product.findMany({
+          where: { id: { in: ids }, active: true },
         });
-        if (result.count !== 1) {
-          throw new SaleError(`Not enough stock for ${line.name}`);
+        if (products.length !== ids.length)
+          throw new SaleError("A product in the cart no longer exists. Refresh and try again.");
+
+        // Prices come from the database, not from the browser.
+        const lines: CartLine[] = ids.map((id) => {
+          const p = products.find((x) => x.id === id)!;
+          return {
+            id: p.id,
+            barcode: p.barcode ?? "",
+            name: p.name,
+            price: p.price,
+            stock: p.stock,
+            qty: qtyById.get(id)!,
+          };
+        });
+
+        const totals = calcTotals(lines, discountType, discountValue, settings.vatRate / 100);
+
+        // Money received now: none for credit, the cash handed over for cash.
+        let amountPaid = totals.total;
+        let change = 0;
+        if (method === "CREDIT") {
+          amountPaid = 0;
+        } else if (method === "CASH" && tenderedRaw != null && tenderedRaw !== "") {
+          const tendered = Number(tenderedRaw);
+          if (!(tendered >= totals.total))
+            throw new SaleError("Cash received is less than the total.");
+          amountPaid = tendered;
+          change = round2(tendered - totals.total);
         }
-      }
 
-      const costById = new Map(products.map((p) => [p.id, p.costPrice]));
-      const receiptNo = (await tx.sale.count()) + 1;
+        // Reduce stock; refuse the sale if there is not enough.
+        for (const l of lines) {
+          const r = await tx.product.updateMany({
+            where: { id: l.id, stock: { gte: l.qty } },
+            data: { stock: { decrement: l.qty } },
+          });
+          if (r.count !== 1)
+            throw new SaleError(`Not enough stock for ${l.name} (${l.stock} left).`);
+        }
 
-      return tx.sale.create({
-        data: {
-          receiptNo,
-          cashierId: session.userId,
-          cashierName: session.name,
-          customerName: customerName || null,
-          items: {
-            set: lines.map((l) => ({
-              productId: l.sku,
+        const last = await tx.sale.findFirst({
+          orderBy: { receiptNo: "desc" },
+          select: { receiptNo: true },
+        });
+        const receiptNo = (last?.receiptNo ?? 0) + 1 + attempt;
+
+        const sale = await tx.sale.create({
+          data: {
+            receiptNo,
+            cashierId: cashier.id,
+            cashierName: cashier.name,
+            customerId: customer?.id ?? null,
+            customerName: customer?.name ?? null,
+            items: lines.map((l) => ({
+              productId: l.id,
               name: l.name,
               price: l.price,
-              costPrice: costById.get(l.sku) ?? 0,
+              costPrice: products.find((x) => x.id === l.id)!.costPrice,
               quantity: l.qty,
             })),
+            subtotal: totals.subtotal,
+            discount: totals.discount,
+            vat: totals.vat,
+            total: totals.total,
+            paymentMethod: method,
+            amountPaid,
+            change,
           },
-          subtotal: totals.subtotal,
-          discount: totals.discount,
-          vat: totals.vat,
-          total: totals.total,
-          paymentMethod: method,
-          amountPaid,
-          change: round2(amountPaid - totals.total),
-        },
-      });
-    });
+          select: { id: true, receiptNo: true, createdAt: true },
+        });
 
-    return NextResponse.json({ sale }, { status: 201 });
-  } catch (error) {
-    if (error instanceof SaleError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
-    }
-    // Two sales saved at the same instant got the same bill number
-    if ((error as { code?: string }).code === "P2002") {
+        // Credit (udhar): add the bill to what the customer owes, and write the ledger.
+        let customerBalance: number | undefined;
+        if (method === "CREDIT" && customer) {
+          await tx.creditEntry.create({
+            data: {
+              customerId: customer.id,
+              type: "CHARGE",
+              amount: totals.total,
+              saleId: sale.id,
+              note: `Sale INV-${String(receiptNo).padStart(5, "0")}`,
+            },
+          });
+          const updated = await tx.customer.update({
+            where: { id: customer.id },
+            data: { balance: { increment: totals.total } },
+            select: { balance: true },
+          });
+          customerBalance = round2(updated.balance);
+        }
+
+        return { sale, totals, change, customerBalance };
+      });
+
+      const { sale, totals, change, customerBalance } = result;
       return NextResponse.json(
-        { error: "Another sale was saved at the same moment. Try again." },
-        { status: 409 }
+        {
+          sale: {
+            receiptNo: sale.receiptNo,
+            createdAt: sale.createdAt.toISOString(),
+            subtotal: totals.subtotal,
+            discount: totals.discount,
+            vat: totals.vat,
+            total: totals.total,
+            change,
+            paymentMethod: method,
+          },
+          customerBalance,
+        },
+        { status: 201 }
       );
+    } catch (e) {
+      if (e instanceof SaleError) {
+        return NextResponse.json({ error: e.message }, { status: 400 });
+      }
+      if ((e as { code?: string }).code === "P2002") continue; // receipt number clash, retry
+      console.error(e);
+      return NextResponse.json({ error: "Could not save the sale." }, { status: 500 });
     }
-    console.error(error);
-    return NextResponse.json(
-      { error: "Could not complete the sale" },
-      { status: 500 }
-    );
   }
+  return NextResponse.json({ error: "Could not save the sale. Try again." }, { status: 500 });
 }
