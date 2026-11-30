@@ -1,7 +1,6 @@
 import type { CartLine, DiscountType, Totals } from "./types";
 
-// Fallback store details, only used if nothing else is available.
-// The real details now come from the Settings page (see src/lib/settings.ts).
+
 export const STORE = {
   name: "My Mart",
   address: "Kathmandu, Nepal",
@@ -9,8 +8,7 @@ export const STORE = {
   vatNo: "PAN/VAT: 000000000",
 };
 
-// Fallback VAT rate (a fraction: 0.13 is 13%). The real rate now comes from
-// the Settings page and is passed to calcTotals below.
+
 export const VAT_RATE = 0.13;
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;

@@ -69,10 +69,7 @@ export default async function Page() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden text-[#7d0e41]">
-      <PageHeader
-        title="Dashboard"
-        subtitle="How the store is doing today."
-      />
+      <PageHeader title="Dashboard" subtitle="How the store is doing today." />
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map(([label, value], i) => (
@@ -105,7 +102,7 @@ export default async function Page() {
 
       <h2 className="mb-3 text-lg font-semibold">Recent sales</h2>
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-lg bg-white text-[#7d0e41]">
+      <div className="h-100 shrink-0 overflow-y-auto overflow-x-auto rounded-lg border border-[#d49b9a] bg-white text-[#7d0e41]">
         {recentSales.length === 0 ? (
           <p className="p-6 text-sm text-[#6b4455]">
             No sales yet. Completed sales from the counter will show up here.

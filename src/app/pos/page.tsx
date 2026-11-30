@@ -270,6 +270,19 @@ export default function PosPage() {
       ? Math.max(0, round2(tenderedNum - totals.total))
       : 0;
 
+  
+  const creditCash = method === "Credit" ? tenderedNum ?? 0 : 0;
+  const creditCashInvalid =
+    method === "Credit" &&
+    (creditCash < 0 ||
+      (totals.total > 0 && creditCash >= totals.total));
+
+  
+  function changeMethod(m: PayMethod) {
+    setMethod(m);
+    setTendered("");
+  }
+
   // Add product to cart.
   function add(p: Product) {
     if (p.stock <= 0) {
@@ -375,6 +388,17 @@ export default function PosPage() {
       return;
     }
 
+    if (creditCashInvalid) {
+      setStatus({
+        ok: false,
+        text:
+          creditCash < 0
+            ? "Cash received cannot be negative."
+            : "The cash received covers the whole bill. Choose Cash instead.",
+      });
+      return;
+    }
+
     setSaving(true);
     setStatus(null);
 
@@ -403,8 +427,11 @@ export default function PosPage() {
           discountValue,
           customerId: customerId || undefined,
 
+          
           tendered:
-            method === "Cash" ? tenderedNum : null,
+            method === "Cash" || method === "Credit"
+              ? tenderedNum
+              : null,
         }),
       });
 
@@ -437,8 +464,7 @@ export default function PosPage() {
 
         lines: cart,
 
-        // Use the amounts the server saved, so the bill always matches
-        // the database. Fall back to the on-screen totals if missing.
+        
         totals: {
           subtotal: savedSale.subtotal ?? totals.subtotal,
           discount: savedSale.discount ?? totals.discount,
@@ -449,11 +475,13 @@ export default function PosPage() {
         method,
 
         tendered:
-          method === "Cash" ? tenderedNum : null,
+          method === "Cash" || method === "Credit"
+            ? tenderedNum
+            : null,
 
         change: savedSale.change,
 
-        // After a credit sale: what this customer owes in total now.
+        
         customerBalance: data.customerBalance,
       };
 
@@ -524,7 +552,7 @@ export default function PosPage() {
           discountValue={discountValue}
           onDiscountValueChange={setDiscountValue}
           method={method}
-          onMethodChange={setMethod}
+          onMethodChange={changeMethod}
           tendered={tendered}
           onTenderedChange={setTendered}
           cashShort={cashShort}
