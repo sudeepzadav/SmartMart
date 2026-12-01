@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 type Props = {
-  category?: { id: string; name: string }; // give a category to rename it, leave out to add
-  // Return an error message to show in the form, or nothing when the save worked.
+  category?: { id: string; name: string }; 
   onSave: (name: string) => Promise<string | void>;
   onClose: () => void;
 };

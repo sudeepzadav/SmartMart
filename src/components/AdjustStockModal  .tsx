@@ -13,7 +13,6 @@ type Mode = "set" | "add" | "remove";
 
 type Props = {
   products: StockProduct[];
-  // Return an error message to show in the form, or nothing when the save worked.
   onSave: (productId: string, mode: Mode, quantity: number) => Promise<string | void>;
   onClose: () => void;
 };

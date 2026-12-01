@@ -6,13 +6,12 @@ export type NewExpense = {
   title: string;
   category: string;
   amount: string;
-  date: string; // YYYY-MM-DD
+  date: string; 
   note: string;
 };
 
 type Props = {
-  categories: string[]; // categories used before, offered as suggestions
-  // Return an error message to show in the form, or nothing when the save worked.
+  categories: string[]; 
   onSave: (data: NewExpense) => Promise<string | void>;
   onClose: () => void;
 };

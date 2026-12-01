@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 type Props = {
-  // Return an error message to show in the form, or nothing when the save worked.
   onSave: (data: { name: string; phone: string }) => Promise<string | void>;
   onClose: () => void;
 };

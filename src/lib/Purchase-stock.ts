@@ -16,8 +16,7 @@ export class ProductMissingError extends Error {
   }
 }
 
-// Adds the received quantities to stock and remembers the latest cost price.
-// Always call this inside a db.$transaction so stock and status change together.
+
 export async function addReceivedStock(
   tx: Prisma.TransactionClient,
   items: ReceivedItem[]

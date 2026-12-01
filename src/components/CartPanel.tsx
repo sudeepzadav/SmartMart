@@ -32,7 +32,7 @@ type Props = {
   onComplete: () => void;
   saving?: boolean;
   saleError?: string;
-  vatPercent: number; // from the Settings page, for example 13
+  vatPercent: number;
 };
 
 const fieldClass =

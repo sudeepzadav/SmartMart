@@ -5,7 +5,6 @@ import type { FormEvent } from "react";
 export type NewCustomer = { name: string; phone: string; creditBalance: string };
 
 type Props = {
-  // Return an error message to show in the form, or nothing when the save worked.
   onSave: (data: NewCustomer) => Promise<string | void>;
   onClose: () => void;
 };

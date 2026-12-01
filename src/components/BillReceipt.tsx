@@ -9,8 +9,7 @@ type Props = {
   onNewSale: () => void;
 };
 
-// On screen this is a dialog. When printing, the rest of the page is hidden
-// (the POS screen has `print:hidden`) and only this bill is printed.
+
 export default function BillReceipt({ bill, store, onNewSale }: Props) {
   return (
     <div

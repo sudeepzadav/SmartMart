@@ -8,7 +8,7 @@ import type { NewExpense } from "@/components/AddExpenseModal";
 
 export type ExpenseRow = {
   id: string;
-  date: string; // YYYY-MM-DD
+  date: string; 
   title: string;
   category: string | null;
   amount: number;

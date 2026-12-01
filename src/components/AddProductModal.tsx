@@ -98,7 +98,6 @@ export default function AddProductModal({
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // New product: ready for the scanner. Editing: start on the name.
     (editing ? nameRef : barcodeRef).current?.focus();
     function onKey(e: globalThis.KeyboardEvent) {
       if (e.key === "Escape") onClose();
@@ -107,8 +106,7 @@ export default function AddProductModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, editing]);
 
-  // A barcode scanner types the code and presses Enter. Don't submit the form
-  // on that Enter; just move on to the next field.
+  
   function onBarcodeKey(e: KeyboardEvent) {
     if (e.key === "Enter") {
       e.preventDefault();
