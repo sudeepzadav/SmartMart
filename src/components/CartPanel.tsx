@@ -12,9 +12,10 @@ type Props = {
   cart: CartLine[];
   totals: Totals;
 
-  customers: CustomerOption[];
-  customerId: string;
-  onCustomerIdChange: (v: string) => void;
+  customers: CustomerOption[]; // saved customers, suggested while typing
+  customerName?: string;
+  onCustomerNameChange: (v: string) => void;
+  matchedCustomer: CustomerOption | null; // the saved customer with the typed name
   discountType: DiscountType;
   onDiscountTypeChange: (v: DiscountType) => void;
   discountValue: string;
@@ -24,7 +25,9 @@ type Props = {
   tendered: string;
   onTenderedChange: (v: string) => void;
 
-  cashShort: boolean;
+  paid: number; // what the customer pays now
+  shortfall: number; // the unpaid part, going on credit (udhar)
+  blockMessage: string; // why the sale cannot be saved yet (empty if it can)
   change: number;
 
   onChangeQty: (id: string, delta: number) => void;
@@ -32,7 +35,7 @@ type Props = {
   onComplete: () => void;
   saving?: boolean;
   saleError?: string;
-  vatPercent: number;
+  vatPercent: number; // from the Settings page, for example 13
 };
 
 const fieldClass =
@@ -44,8 +47,9 @@ export default function CartPanel({
   cart,
   totals,
   customers,
-  customerId,
-  onCustomerIdChange,
+  customerName,
+  onCustomerNameChange,
+  matchedCustomer,
   discountType,
   onDiscountTypeChange,
   discountValue,
@@ -54,7 +58,9 @@ export default function CartPanel({
   onMethodChange,
   tendered,
   onTenderedChange,
-  cashShort,
+  paid,
+  shortfall,
+  blockMessage,
   change,
   onChangeQty,
   onRemove,
@@ -63,10 +69,9 @@ export default function CartPanel({
   saleError = "",
   vatPercent,
 }: Props) {
-  const showChange = method === "Cash" && tendered !== "" && !cashShort;
-  const isCredit = method === "Credit";
-  const customer = customers.find((c) => c.id === customerId);
-  const needsCustomer = isCredit && !customer;
+  const name = (customerName ?? "").trim();
+  const showAmountBox = method === "Cash" || method === "Credit";
+  const goesOnCredit = shortfall > 0 && !blockMessage && !!name;
 
   return (
     <aside className="flex w-104 flex-col overflow-y-auto bg-[#7d0e41] p-6">
@@ -115,24 +120,24 @@ export default function CartPanel({
       {/* Billing details */}
       <div className="mt-4 space-y-3 border-t border-[#aa5e78] pt-4">
         <div>
-          <label htmlFor="pos-customer" className="sr-only">
-            Customer
-          </label>
-          <select
-            id="pos-customer"
-            value={customerId}
-            onChange={(e) => onCustomerIdChange(e.target.value)}
+          <input
+            value={customerName}
+            onChange={(e) => onCustomerNameChange(e.target.value)}
+            list="pos-customer-names"
+            placeholder="Customer name (optional)"
+            aria-label="Customer name"
+            autoComplete="off"
             className={fieldClass}
-          >
-            <option value="">Walk-in customer</option>
+          />
+          <datalist id="pos-customer-names">
             {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.phone ? ` (${c.phone})` : ""}
-                {c.balance > 0 ? ` - owes ${fmt(c.balance)}` : ""}
-              </option>
+              <option
+                key={c.id}
+                value={c.name}
+                label={`${c.phone ? c.phone + " " : ""}${c.balance > 0 ? "owes " + fmt(c.balance) : ""}`.trim()}
+              />
             ))}
-          </select>
+          </datalist>
         </div>
 
         <div className="flex gap-2">
@@ -173,41 +178,52 @@ export default function CartPanel({
           ))}
         </div>
 
-        {method === "Cash" && (
+        {showAmountBox && (
           <div>
             <input
               type="number"
               min="0"
               value={tendered}
               onChange={(e) => onTenderedChange(e.target.value)}
-              placeholder="Cash received"
-              aria-label="Cash received"
+              placeholder={
+                method === "Cash"
+                  ? "Cash received"
+                  : "Amount paid now (0 if nothing)"
+              }
+              aria-label={method === "Cash" ? "Cash received" : "Amount paid now"}
               className={fieldClass}
             />
-            {cashShort && (
-              <p className="mt-1 text-xs text-[#f4d9cd]">
-                Cash received is less than the total.
-              </p>
-            )}
+            <p className="mt-1 text-xs text-[#d49b9a]">
+              {method === "Cash"
+                ? "If the customer pays less than the total, the rest goes on their credit (udhar)."
+                : "Whatever is not paid now goes on the customer's credit (udhar)."}
+            </p>
           </div>
         )}
 
-        {isCredit && (
+        {blockMessage && (
+          <p
+            role="status"
+            className="rounded-md border border-[#f4d9cd] p-2 text-sm text-[#f4d9cd]"
+          >
+            {blockMessage}
+          </p>
+        )}
+
+        {goesOnCredit && (
           <div className="rounded-md border border-[#aa5e78] p-3 text-sm text-[#f4d9cd]">
-            {customer ? (
-              <>
-                <p className="font-semibold text-white">{customer.name} takes this on credit (udhar)</p>
-                <div className="mt-1 flex justify-between">
-                  <span>Owes now</span>
-                  <span>{fmt(customer.balance)}</span>
-                </div>
-                <div className="flex justify-between font-semibold text-white">
-                  <span>Will owe after this sale</span>
-                  <span>{fmt(Math.round((customer.balance + totals.total) * 100) / 100)}</span>
-                </div>
-              </>
+            <p className="font-semibold text-white">
+              {fmt(shortfall)} will be added to {name}&apos;s credit (udhar)
+            </p>
+            {matchedCustomer ? (
+              <p className="mt-1">
+                Owes now {fmt(matchedCustomer.balance)}, will owe{" "}
+                {fmt(Math.round((matchedCustomer.balance + shortfall) * 100) / 100)}
+              </p>
             ) : (
-              <p>Choose the customer above who is taking credit (udhar).</p>
+              <p className="mt-1">
+                New customer. They are added to your Customers list automatically.
+              </p>
             )}
           </div>
         )}
@@ -236,7 +252,19 @@ export default function CartPanel({
         <span>Total</span>
         <span>{fmt(totals.total)}</span>
       </div>
-      {showChange && (
+      {shortfall > 0 && cart.length > 0 && (
+        <dl className="mt-1 space-y-1 text-sm text-[#f4d9cd]">
+          <div className="flex justify-between">
+            <dt>Paid now</dt>
+            <dd>{fmt(paid)}</dd>
+          </div>
+          <div className="flex justify-between font-semibold text-white">
+            <dt>On credit (udhar)</dt>
+            <dd>{fmt(shortfall)}</dd>
+          </div>
+        </dl>
+      )}
+      {change > 0 && (
         <div className="mt-1 flex justify-between text-sm text-[#f4d9cd]">
           <span>Change</span>
           <span>{fmt(change)}</span>
@@ -250,14 +278,14 @@ export default function CartPanel({
       )}
 
       <button
-        disabled={cart.length === 0 || cashShort || saving || needsCustomer}
+        disabled={cart.length === 0 || saving || !!blockMessage}
         onClick={onComplete}
         className="mt-4 rounded-md bg-[#f4d9cd] py-3 font-semibold text-[#7d0e41] hover:bg-[#d49b9a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f4d9cd] disabled:opacity-40 disabled:hover:bg-[#f4d9cd]"
       >
         {saving
           ? "Saving sale..."
-          : isCredit
-            ? "Save as credit (udhar) and print bill"
+          : shortfall > 0
+            ? "Save sale with credit (udhar) and print bill"
             : "Complete sale and print bill"}
       </button>
     </aside>

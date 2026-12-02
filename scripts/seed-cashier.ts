@@ -13,8 +13,8 @@ async function main() {
       'Usage: npx tsx scripts/seed-cashier.ts "Name" 123456 [email]'
     );
   }
-  if (!/^\d{6}$/.test(pin)) {
-    throw new Error("PIN must be exactly 6 digits");
+  if (!/^\d{4}$/.test(pin)) {
+    throw new Error("PIN must be exactly 4 digits");
   }
 
   const pinHash = await bcrypt.hash(pin, 10);

@@ -1,3 +1,4 @@
+
 import { connection } from "next/server";
 import PageHeader from "@/components/PageHeader";
 import DataTable from "@/components/DataTable";
@@ -15,7 +16,6 @@ const paymentLabels: Record<string, string> = {
   CREDIT: "Credit",
 };
 
-// e.g. 2026-11-22 10:12, in the shop's time zone
 const formatDateTime = (date: Date) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: SHOP_TZ,
@@ -30,11 +30,11 @@ const formatDateTime = (date: Date) =>
     .replace(",", "");
 
 export default async function Page() {
-  await connection(); // always show current sales, never a build-time copy
+  await connection();
 
   const sales = await db.sale.findMany({
     orderBy: { createdAt: "desc" },
-    take: 100, // latest 100 for now; add paging or a date filter later
+    take: 100,
     select: {
       receiptNo: true,
       createdAt: true,
@@ -54,14 +54,20 @@ export default async function Page() {
 
   return (
     <>
-      <PageHeader title="Sales" subtitle="Every sale made at the counter." />
-      <div className="bg-white text-black border-0 rounded-lg">
+      <PageHeader
+        title="Sales"
+        subtitle="Every sale made at the counter."
+      />
+
+      <div className="bg-white text-black border border-gray-200 rounded-lg overflow-hidden">
         {rows.length === 0 ? (
           <p className="p-6 text-sm text-[#6b4455]">
             No sales yet. Completed sales from the counter will show up here.
           </p>
         ) : (
-          <DataTable columns={columns} rows={rows} />
+          <div className="max-h-140 overflow-y-auto overflow-x-auto">
+            <DataTable columns={columns} rows={rows} />
+          </div>
         )}
       </div>
     </>

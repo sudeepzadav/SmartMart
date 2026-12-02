@@ -7,7 +7,7 @@ import ProductGrid from "@/components/ProductGrid";
 import CartPanel from "@/components/CartPanel";
 import BillReceipt from "@/components/BillReceipt";
 
-import { calcTotals, round2 } from "./lib";
+import { calcTotals, fmt, round2 } from "./lib";
 import { DEFAULT_SETTINGS } from "@/lib/settings-types";
 import type { StoreSettings } from "@/lib/settings-types";
 
@@ -33,9 +33,9 @@ export default function PosPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [status, setStatus] = useState<ScanStatus>(null);
 
-  // Saved customers, and the one chosen for this sale (needed for credit / udhar).
+  // Saved customers (suggestions while typing), and the name typed for this sale.
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
-  const [customerId, setCustomerId] = useState("");
+  const [customerName, setCustomerName] = useState("");
   const [discountType, setDiscountType] =
     useState<DiscountType>("amount");
   const [discountValue, setDiscountValue] = useState("");
@@ -177,7 +177,12 @@ export default function PosPage() {
     refreshCustomers();
   }, []);
 
-  const selectedCustomer = customers.find((c) => c.id === customerId);
+  // The typed name, and the saved customer with exactly that name (if there is one).
+  const typedName = customerName.trim();
+  const nameMatches = typedName
+    ? customers.filter((c) => c.name.toLowerCase() === typedName.toLowerCase())
+    : [];
+  const matchedCustomer = nameMatches.length === 1 ? nameMatches[0] : null;
 
   // Refresh product stock after a completed sale.
   async function refreshProducts() {
@@ -256,31 +261,40 @@ export default function PosPage() {
     [cart, discountType, discountValue, settings.vatRate]
   );
 
-  // Cash calculation.
+  // Left blank = nothing typed yet.
   const tenderedNum =
     tendered === "" ? null : parseFloat(tendered) || 0;
 
-  const cashShort =
-    method === "Cash" &&
-    tenderedNum !== null &&
-    tenderedNum < totals.total;
+  // What the customer pays now:
+  //  - Cash: the cash received (it must be typed)
+  //  - Credit (udhar): the part paid now, 0 if nothing
+  //  - Card / QR: the full bill
+  const paid =
+    method === "Cash" || method === "Credit"
+      ? tenderedNum ?? 0
+      : totals.total;
 
+  // Paying less than the total: the rest goes on the customer's credit (udhar).
+  const shortfall = round2(Math.max(0, totals.total - paid));
+
+  // Cash given beyond the bill is change.
   const change =
-    method === "Cash" && tenderedNum !== null
-      ? Math.max(0, round2(tenderedNum - totals.total))
-      : 0;
+    method === "Cash" ? Math.max(0, round2(paid - totals.total)) : 0;
 
-  
-  const creditCash = method === "Credit" ? tenderedNum ?? 0 : 0;
-  const creditCashInvalid =
-    method === "Credit" &&
-    (creditCash < 0 ||
-      (totals.total > 0 && creditCash >= totals.total));
-
-  
-  function changeMethod(m: PayMethod) {
-    setMethod(m);
-    setTendered("");
+  // Why the sale cannot be saved yet (empty when everything is fine).
+  let blockMessage = "";
+  if (cart.length > 0) {
+    if (method === "Cash" && tenderedNum === null) {
+      blockMessage = "Enter the cash received.";
+    } else if (method === "Credit" && shortfall === 0) {
+      blockMessage =
+        "The amount paid covers the whole bill. Choose Cash instead.";
+    } else if (shortfall > 0 && !typedName) {
+      blockMessage = `Type the customer's name to save the remaining ${fmt(shortfall)} as credit (udhar).`;
+    } else if (shortfall > 0 && nameMatches.length > 1) {
+      blockMessage =
+        "More than one saved customer has this name. Rename one of them on the Customers page first.";
+    }
   }
 
   // Add product to cart.
@@ -376,26 +390,7 @@ export default function PosPage() {
   }
 
   async function completeSale() {
-    if (cart.length === 0 || cashShort || saving) {
-      return;
-    }
-
-    if (method === "Credit" && !selectedCustomer) {
-      setStatus({
-        ok: false,
-        text: "Choose the customer who is taking credit (udhar).",
-      });
-      return;
-    }
-
-    if (creditCashInvalid) {
-      setStatus({
-        ok: false,
-        text:
-          creditCash < 0
-            ? "Cash received cannot be negative."
-            : "The cash received covers the whole bill. Choose Cash instead.",
-      });
+    if (cart.length === 0 || saving || blockMessage) {
       return;
     }
 
@@ -425,13 +420,11 @@ export default function PosPage() {
 
           discountType,
           discountValue,
-          customerId: customerId || undefined,
+          customerName: typedName,
 
-          
+          // What is paid now. Less than the total puts the rest on credit (udhar).
           tendered:
-            method === "Cash" || method === "Credit"
-              ? tenderedNum
-              : null,
+            method === "Cash" || method === "Credit" ? paid : null,
         }),
       });
 
@@ -460,11 +453,12 @@ export default function PosPage() {
           ? new Date(savedSale.createdAt).toLocaleString("en-GB")
           : new Date().toLocaleString("en-GB"),
 
-        customer: selectedCustomer?.name ?? "",
+        customer: typedName,
 
         lines: cart,
 
-        
+        // Use the amounts the server saved, so the bill always matches
+        // the database. Fall back to the on-screen totals if missing.
         totals: {
           subtotal: savedSale.subtotal ?? totals.subtotal,
           discount: savedSale.discount ?? totals.discount,
@@ -472,16 +466,15 @@ export default function PosPage() {
           total: savedSale.total ?? totals.total,
         },
 
-        method,
+        // A bill with nothing paid at all is shown as a credit (udhar) sale.
+        method: savedSale.paymentMethod === "CREDIT" ? "Credit" : method,
 
-        tendered:
-          method === "Cash" || method === "Credit"
-            ? tenderedNum
-            : null,
+        tendered: method === "Cash" || method === "Credit" ? paid : null,
 
         change: savedSale.change,
 
-        
+        // The unpaid part, and what the customer owes in total now.
+        creditAmount: data.creditAmount,
         customerBalance: data.customerBalance,
       };
 
@@ -509,7 +502,7 @@ export default function PosPage() {
   function startNewSale() {
     setBill(null);
     setCart([]);
-    setCustomerId("");
+    setCustomerName("");
     setDiscountValue("");
     setDiscountType("amount");
     setMethod("Cash");
@@ -545,17 +538,20 @@ export default function PosPage() {
           cart={cart}
           totals={totals}
           customers={customers}
-          customerId={customerId}
-          onCustomerIdChange={setCustomerId}
+          customerName={customerName}
+          onCustomerNameChange={setCustomerName}
+          matchedCustomer={matchedCustomer}
           discountType={discountType}
           onDiscountTypeChange={setDiscountType}
           discountValue={discountValue}
           onDiscountValueChange={setDiscountValue}
           method={method}
-          onMethodChange={changeMethod}
+          onMethodChange={setMethod}
           tendered={tendered}
           onTenderedChange={setTendered}
-          cashShort={cashShort}
+          paid={paid}
+          shortfall={shortfall}
+          blockMessage={blockMessage}
           change={change}
           onChangeQty={changeQty}
           onRemove={remove}

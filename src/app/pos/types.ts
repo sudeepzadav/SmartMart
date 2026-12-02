@@ -27,7 +27,8 @@ export type Bill = {
   method: PayMethod;
   tendered: number | null;
   change: number;
-  customerBalance?: number; // what the customer owes after a credit (udhar) sale
+  creditAmount?: number; // the unpaid part of the bill, put on the customer's credit (udhar)
+  customerBalance?: number; // what the customer owes in total after this sale
 };
 
 // A saved customer, offered in the customer picker.

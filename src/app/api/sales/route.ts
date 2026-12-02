@@ -42,27 +42,25 @@ export async function POST(req: Request) {
   const discountType = String(body.discountType ?? "amount") as DiscountType;
   if (!DISCOUNTS.includes(discountType)) return bad("Invalid discount type.");
   const discountValue = String(body.discountValue ?? "");
+  const typedName = String(body.customerName ?? "").trim().slice(0, 100);
 
-  const customerId = String(body.customerId ?? "").trim();
-  if (customerId && !/^[a-f0-9]{24}$/i.test(customerId)) return bad("Invalid customer.");
-  if (method === "CREDIT" && !customerId)
-    return bad("Choose the customer who is taking credit (udhar).");
-
+  // What is paid now: cash received (Cash), the part paid now (Credit), or nothing
+  // to send for Card and QR, which always pay the full bill.
   const tenderedRaw = body.tendered;
+  const tendered =
+    tenderedRaw === null || tenderedRaw === undefined || tenderedRaw === ""
+      ? null
+      : Number(tenderedRaw);
+  if (tendered !== null && !(Number.isFinite(tendered) && tendered >= 0))
+    return bad("Invalid amount paid.");
+  if (method === "CASH" && tendered === null) return bad("Enter the cash received.");
+
   const settings = await getSettings();
 
   // Retry a few times in case two sales ask for the same receipt number at once.
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const result = await db.$transaction(async (tx) => {
-        const customer = customerId
-          ? await tx.customer.findFirst({
-              where: { id: customerId, active: true },
-              select: { id: true, name: true },
-            })
-          : null;
-        if (customerId && !customer) throw new SaleError("Customer not found.");
-
         const ids = Array.from(qtyById.keys());
         const products = await tx.product.findMany({
           where: { id: { in: ids }, active: true },
@@ -85,17 +83,42 @@ export async function POST(req: Request) {
 
         const totals = calcTotals(lines, discountType, discountValue, settings.vatRate / 100);
 
-        // Money received now: none for credit, the cash handed over for cash.
-        let amountPaid = totals.total;
-        let change = 0;
-        if (method === "CREDIT") {
-          amountPaid = 0;
-        } else if (method === "CASH" && tenderedRaw != null && tenderedRaw !== "") {
-          const tendered = Number(tenderedRaw);
-          if (!(tendered >= totals.total))
-            throw new SaleError("Cash received is less than the total.");
-          amountPaid = tendered;
-          change = round2(tendered - totals.total);
+        // How much is paid now, and how much is left to go on credit (udhar).
+        const paid =
+          method === "CARD" || method === "QR" ? totals.total : round2(tendered ?? 0);
+        const shortfall = round2(Math.max(0, totals.total - paid));
+        const change = method === "CASH" ? round2(Math.max(0, paid - totals.total)) : 0;
+
+        if (method === "CREDIT" && shortfall === 0)
+          throw new SaleError("The amount paid covers the whole bill. Choose Cash instead.");
+        if (shortfall > 0 && !typedName)
+          throw new SaleError(
+            "Type the customer's name to save the remaining amount as credit (udhar)."
+          );
+
+        // Find the customer by the typed name. If part of the bill is unpaid and the
+        // customer is new, add them to the Customers list automatically.
+        let customer: { id: string; name: string } | null = null;
+        let customerCreated = false;
+        if (typedName) {
+          const matches = await tx.customer.findMany({
+            where: { active: true, name: { equals: typedName, mode: "insensitive" } },
+            select: { id: true, name: true },
+            take: 2,
+          });
+          if (matches.length > 1 && shortfall > 0)
+            throw new SaleError(
+              `More than one saved customer is called "${typedName}". Rename one of them on the Customers page first.`
+            );
+          if (matches.length === 1) {
+            customer = matches[0];
+          } else if (matches.length === 0 && shortfall > 0) {
+            customer = await tx.customer.create({
+              data: { name: typedName, active: true },
+              select: { id: true, name: true },
+            });
+            customerCreated = true;
+          }
         }
 
         // Reduce stock; refuse the sale if there is not enough.
@@ -114,13 +137,16 @@ export async function POST(req: Request) {
         });
         const receiptNo = (last?.receiptNo ?? 0) + 1 + attempt;
 
+        // Nothing paid at all is a pure credit sale.
+        const savedMethod: Method = paid === 0 && shortfall > 0 ? "CREDIT" : method;
+
         const sale = await tx.sale.create({
           data: {
             receiptNo,
             cashierId: cashier.id,
             cashierName: cashier.name,
             customerId: customer?.id ?? null,
-            customerName: customer?.name ?? null,
+            customerName: customer?.name ?? (typedName || null),
             items: lines.map((l) => ({
               productId: l.id,
               name: l.name,
@@ -132,37 +158,37 @@ export async function POST(req: Request) {
             discount: totals.discount,
             vat: totals.vat,
             total: totals.total,
-            paymentMethod: method,
-            amountPaid,
+            paymentMethod: savedMethod,
+            amountPaid: paid,
             change,
           },
           select: { id: true, receiptNo: true, createdAt: true },
         });
 
-        // Credit (udhar): add the bill to what the customer owes, and write the ledger.
+        // The unpaid part goes on the customer's credit, with a ledger entry.
         let customerBalance: number | undefined;
-        if (method === "CREDIT" && customer) {
+        if (shortfall > 0 && customer) {
           await tx.creditEntry.create({
             data: {
               customerId: customer.id,
               type: "CHARGE",
-              amount: totals.total,
+              amount: shortfall,
               saleId: sale.id,
-              note: `Sale INV-${String(receiptNo).padStart(5, "0")}`,
+              note: `Sale INV-${String(receiptNo).padStart(5, "0")} (unpaid part)`,
             },
           });
           const updated = await tx.customer.update({
             where: { id: customer.id },
-            data: { balance: { increment: totals.total } },
+            data: { balance: { increment: shortfall } },
             select: { balance: true },
           });
           customerBalance = round2(updated.balance);
         }
 
-        return { sale, totals, change, customerBalance };
+        return { sale, totals, change, shortfall, customerBalance, customerCreated, savedMethod };
       });
 
-      const { sale, totals, change, customerBalance } = result;
+      const { sale, totals, change, shortfall, customerBalance, customerCreated, savedMethod } = result;
       return NextResponse.json(
         {
           sale: {
@@ -173,9 +199,11 @@ export async function POST(req: Request) {
             vat: totals.vat,
             total: totals.total,
             change,
-            paymentMethod: method,
+            paymentMethod: savedMethod,
           },
+          creditAmount: shortfall,
           customerBalance,
+          customerCreated,
         },
         { status: 201 }
       );

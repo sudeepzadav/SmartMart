@@ -26,14 +26,15 @@ function resolveRange(fromParam?: string, toParam?: string) {
     [fromMs, toMsFinal] = [toMs, fromMs];
   }
   if (toMsFinal - fromMs > 365 * DAY) {
+    // keep the report fast: at most one year at a time
     fromMs = toMsFinal - 365 * DAY;
     from = new Date(fromMs).toISOString().slice(0, 10);
   }
   return {
     from,
     to: toFinal,
-    start: new Date(fromMs - OFFSET), 
-    end: new Date(toMsFinal + DAY - OFFSET), 
+    start: new Date(fromMs - OFFSET), // start of the first day, Nepal time
+    end: new Date(toMsFinal + DAY - OFFSET), // start of the day after the last day
   };
 }
 
@@ -86,7 +87,7 @@ async function dailySales(start: Date, end: Date): Promise<Body> {
     const paid = Math.min(s.amountPaid, s.total);
     for (const t of [d, all]) {
       t.bills += 1;
-      t[s.paymentMethod] += paid;
+      t[s.paymentMethod === "CREDIT" ? "CASH" : s.paymentMethod] += paid;
       t.CREDIT += s.total - paid;
       t.discount += s.discount;
       t.vat += s.vat;
@@ -266,5 +267,5 @@ function csvCell(v: string | number) {
 
 export function toCsv(columns: string[], rows: (string | number)[][]) {
   const lines = [columns, ...rows].map((r) => r.map(csvCell).join(","));
-  return "\uFEFF" + lines.join("\r\n") + "\r\n"; 
+  return "\uFEFF" + lines.join("\r\n") + "\r\n"; // BOM so Excel reads it correctly
 }

@@ -9,8 +9,10 @@ type Props = {
   onNewSale: () => void;
 };
 
-
+// On screen this is a dialog. When printing, the rest of the page is hidden
+// (the POS screen has `print:hidden`) and only this bill is printed.
 export default function BillReceipt({ bill, store, onNewSale }: Props) {
+  const credit = bill.creditAmount ?? 0; // the unpaid part, on the customer's credit
   return (
     <div
       role="dialog"
@@ -80,23 +82,29 @@ export default function BillReceipt({ bill, store, onNewSale }: Props) {
             <dt>Paid by</dt>
             <dd>{bill.method === "Credit" ? "Credit (udhar)" : bill.method}</dd>
           </div>
-          {bill.method === "Credit" && bill.customerBalance !== undefined && (
+          {bill.tendered !== null && bill.tendered > 0 && (
+            <div className="flex justify-between">
+              <dt>{bill.method === "Cash" ? "Cash received" : "Paid now"}</dt>
+              <dd>{fmt(bill.tendered)}</dd>
+            </div>
+          )}
+          {credit > 0 && (
             <div className="flex justify-between font-semibold">
+              <dt>On credit (udhar)</dt>
+              <dd>{fmt(credit)}</dd>
+            </div>
+          )}
+          {credit > 0 && bill.customerBalance !== undefined && (
+            <div className="flex justify-between">
               <dt>Total balance due</dt>
               <dd>{fmt(bill.customerBalance)}</dd>
             </div>
           )}
-          {bill.tendered !== null && (
-            <>
-              <div className="flex justify-between">
-                <dt>Cash received</dt>
-                <dd>{fmt(bill.tendered)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt>Change</dt>
-                <dd>{fmt(bill.change)}</dd>
-              </div>
-            </>
+          {bill.method === "Cash" && credit === 0 && bill.tendered !== null && (
+            <div className="flex justify-between">
+              <dt>Change</dt>
+              <dd>{fmt(bill.change)}</dd>
+            </div>
           )}
         </dl>
 

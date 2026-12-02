@@ -1,12 +1,12 @@
 import { SignJWT, jwtVerify } from "jose";
-import type { UserRole } from "@prisma/client";
+import type { Role } from "@prisma/client";
 
 export const SESSION_HOURS = 8;
 
 export type SessionData = {
   userId: string;
   name: string;
-  role: UserRole;
+  role: Role;
 };
 
 function getSecret() {
@@ -29,7 +29,7 @@ export async function verifyToken(token: string): Promise<SessionData | null> {
     return {
       userId: payload.userId as string,
       name: payload.name as string,
-      role: payload.role as UserRole,
+      role: payload.role as Role,
     };
   } catch {
     return null; // expired, tampered with, or invalid
