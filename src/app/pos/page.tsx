@@ -457,8 +457,7 @@ export default function PosPage() {
 
         lines: cart,
 
-        // Use the amounts the server saved, so the bill always matches
-        // the database. Fall back to the on-screen totals if missing.
+        
         totals: {
           subtotal: savedSale.subtotal ?? totals.subtotal,
           discount: savedSale.discount ?? totals.discount,
@@ -466,14 +465,14 @@ export default function PosPage() {
           total: savedSale.total ?? totals.total,
         },
 
-        // A bill with nothing paid at all is shown as a credit (udhar) sale.
+        
         method: savedSale.paymentMethod === "CREDIT" ? "Credit" : method,
 
         tendered: method === "Cash" || method === "Credit" ? paid : null,
 
         change: savedSale.change,
 
-        // The unpaid part, and what the customer owes in total now.
+        
         creditAmount: data.creditAmount,
         customerBalance: data.customerBalance,
       };
