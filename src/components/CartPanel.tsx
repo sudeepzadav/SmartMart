@@ -13,7 +13,7 @@ type Props = {
   totals: Totals;
 
   customers: CustomerOption[]; // saved customers, suggested while typing
-  customerName?: string;
+  customerName: string;
   onCustomerNameChange: (v: string) => void;
   matchedCustomer: CustomerOption | null; // the saved customer with the typed name
   discountType: DiscountType;
@@ -26,8 +26,9 @@ type Props = {
   onTenderedChange: (v: string) => void;
 
   paid: number; // what the customer pays now
-  shortfall: number; // the unpaid part, going on credit (udhar)
-  blockMessage: string; // why the sale cannot be saved yet (empty if it can)
+  shortfall: number; // the unpaid part, going on credit (udhar). 0 unless method is Credit
+  blockMessage: string; // a message explaining why the sale cannot be saved yet
+  blocked: boolean; // true while the sale cannot be saved
   change: number;
 
   onChangeQty: (id: string, delta: number) => void;
@@ -61,6 +62,7 @@ export default function CartPanel({
   paid,
   shortfall,
   blockMessage,
+  blocked,
   change,
   onChangeQty,
   onRemove,
@@ -69,9 +71,12 @@ export default function CartPanel({
   saleError = "",
   vatPercent,
 }: Props) {
-  const name = (customerName ?? "").trim();
-  const showAmountBox = method === "Cash" || method === "Credit";
-  const goesOnCredit = shortfall > 0 && !blockMessage && !!name;
+  const name = customerName.trim();
+  const isCredit = method === "Credit";
+  const showAmountBox = method === "Cash" || isCredit;
+
+  // The credit box shows only for the Credit method.
+  const goesOnCredit = isCredit && shortfall > 0 && !blockMessage && !!name;
 
   return (
     <aside className="flex w-104 flex-col overflow-y-auto bg-[#7d0e41] p-6">
@@ -124,7 +129,11 @@ export default function CartPanel({
             value={customerName}
             onChange={(e) => onCustomerNameChange(e.target.value)}
             list="pos-customer-names"
-            placeholder="Customer name (optional)"
+            placeholder={
+              isCredit
+                ? "Customer name (required for credit)"
+                : "Customer name (optional)"
+            }
             aria-label="Customer name"
             autoComplete="off"
             className={fieldClass}
@@ -193,11 +202,11 @@ export default function CartPanel({
               aria-label={method === "Cash" ? "Cash received" : "Amount paid now"}
               className={fieldClass}
             />
-            <p className="mt-1 text-xs text-[#d49b9a]">
-              {method === "Cash"
-                ? "If the customer pays less than the total, the rest goes on their credit (udhar)."
-                : "Whatever is not paid now goes on the customer's credit (udhar)."}
-            </p>
+            {isCredit && (
+              <p className="mt-1 text-xs text-[#d49b9a]">
+                Whatever is not paid now goes on the customer&apos;s credit (udhar).
+              </p>
+            )}
           </div>
         )}
 
@@ -252,7 +261,9 @@ export default function CartPanel({
         <span>Total</span>
         <span>{fmt(totals.total)}</span>
       </div>
-      {shortfall > 0 && cart.length > 0 && (
+
+      {/* Paid now / On credit: only for the Credit method */}
+      {isCredit && shortfall > 0 && cart.length > 0 && (
         <dl className="mt-1 space-y-1 text-sm text-[#f4d9cd]">
           <div className="flex justify-between">
             <dt>Paid now</dt>
@@ -278,13 +289,13 @@ export default function CartPanel({
       )}
 
       <button
-        disabled={cart.length === 0 || saving || !!blockMessage}
+        disabled={cart.length === 0 || saving || blocked}
         onClick={onComplete}
         className="mt-4 rounded-md bg-[#f4d9cd] py-3 font-semibold text-[#7d0e41] hover:bg-[#d49b9a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f4d9cd] disabled:opacity-40 disabled:hover:bg-[#f4d9cd]"
       >
         {saving
           ? "Saving sale..."
-          : shortfall > 0
+          : isCredit
             ? "Save sale with credit (udhar) and print bill"
             : "Complete sale and print bill"}
       </button>

@@ -89,15 +89,23 @@ export async function POST(req: Request) {
         const shortfall = round2(Math.max(0, totals.total - paid));
         const change = method === "CASH" ? round2(Math.max(0, paid - totals.total)) : 0;
 
+        // Cash must cover the whole bill. Only Credit can leave part unpaid.
+        if (method === "CASH" && shortfall > 0)
+          throw new SaleError(
+            "The cash received is lower than the total. Choose Credit if the customer will pay the rest later."
+          );
         if (method === "CREDIT" && shortfall === 0)
           throw new SaleError("The amount paid covers the whole bill. Choose Cash instead.");
-        if (shortfall > 0 && !typedName)
+
+        // The customer name is required only when something goes on credit.
+        const onCredit = method === "CREDIT" && shortfall > 0;
+        if (onCredit && !typedName)
           throw new SaleError(
             "Type the customer's name to save the remaining amount as credit (udhar)."
           );
 
-        // Find the customer by the typed name. If part of the bill is unpaid and the
-        // customer is new, add them to the Customers list automatically.
+        // Find the customer by the typed name. A new customer is added to the
+        // Customers list automatically only when part of the bill goes on credit.
         let customer: { id: string; name: string } | null = null;
         let customerCreated = false;
         if (typedName) {
@@ -106,13 +114,13 @@ export async function POST(req: Request) {
             select: { id: true, name: true },
             take: 2,
           });
-          if (matches.length > 1 && shortfall > 0)
+          if (matches.length > 1 && onCredit)
             throw new SaleError(
               `More than one saved customer is called "${typedName}". Rename one of them on the Customers page first.`
             );
           if (matches.length === 1) {
             customer = matches[0];
-          } else if (matches.length === 0 && shortfall > 0) {
+          } else if (matches.length === 0 && onCredit) {
             customer = await tx.customer.create({
               data: { name: typedName, active: true },
               select: { id: true, name: true },
@@ -167,7 +175,7 @@ export async function POST(req: Request) {
 
         // The unpaid part goes on the customer's credit, with a ledger entry.
         let customerBalance: number | undefined;
-        if (shortfall > 0 && customer) {
+        if (onCredit && customer) {
           await tx.creditEntry.create({
             data: {
               customerId: customer.id,

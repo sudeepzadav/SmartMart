@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import AddCustomerModal from "@/components/AddCustomerModal";
+import EditCustomerModal from "@/components/EditCustomerModal";
+import DeleteCustomerModal from "@/components/DeleteCustomerModal";
 import ReceivePaymentModal from "@/components/ReceivePaymentModal";
 import type { NewCustomer } from "@/components/AddCustomerModal";
 
@@ -22,6 +24,8 @@ export default function CustomersView({ customers }: { customers: CustomerRow[] 
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [paying, setPaying] = useState<CustomerRow | null>(null);
+  const [editing, setEditing] = useState<CustomerRow | null>(null);
+  const [deleting, setDeleting] = useState<CustomerRow | null>(null);
 
   const totalOwed = customers.reduce((s, c) => s + c.balance, 0);
   const owingCount = customers.filter((c) => c.balance > 0).length;
@@ -43,6 +47,41 @@ export default function CustomersView({ customers }: { customers: CustomerRow[] 
     }
   }
 
+  // Change a customer's name or phone number.
+  async function handleEdit(data: { name: string; phone: string }): Promise<string | void> {
+    if (!editing) return;
+    try {
+      const res = await fetch(`/api/customers/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) return result.error ?? "Could not save the customer.";
+      setEditing(null);
+      router.refresh();
+    } catch {
+      return "Network error. Please try again.";
+    }
+  }
+
+  // Remove a customer (only works when they owe nothing).
+  async function handleDelete(): Promise<string | void> {
+    if (!deleting) return;
+    try {
+      const res = await fetch(`/api/customers/${deleting.id}`, {
+        method: "DELETE",
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) return result.error ?? "Could not delete the customer.";
+      setDeleting(null);
+      router.refresh();
+    } catch {
+      return "Network error. Please try again.";
+    }
+  }
+
+  // Receive a full or partial payment of the credit (udhar).
   async function handlePayment(amount: string, note: string): Promise<string | void> {
     if (!paying) return;
     try {
@@ -100,15 +139,37 @@ export default function CustomersView({ customers }: { customers: CustomerRow[] 
                   {c.balance}
                 </td>
                 <td className={`${td} text-right`}>
-                  {c.balance > 0 && (
+                  <div className="flex items-center justify-end gap-2">
+                    {c.balance > 0 && (
+                      <button
+                        onClick={() => setPaying(c)}
+                        aria-label={`Receive payment from ${c.name}`}
+                        className="rounded-md bg-[#7d0e41] px-3 py-1 text-xs font-semibold text-white hover:bg-[#aa5e78] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d0e41]"
+                      >
+                        Receive payment
+                      </button>
+                    )}
                     <button
-                      onClick={() => setPaying(c)}
-                      aria-label={`Receive payment from ${c.name}`}
-                      className="rounded-md bg-[#7d0e41] px-3 py-1 text-xs font-semibold text-white hover:bg-[#aa5e78] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d0e41]"
+                      onClick={() => setEditing(c)}
+                      aria-label={`Edit ${c.name}`}
+                      className="rounded-md border border-[#7d0e41] px-3 py-1 text-xs font-semibold text-[#7d0e41] hover:bg-[#f4d9cd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d0e41]"
                     >
-                      Receive payment
+                      Edit
                     </button>
-                  )}
+                    <button
+                      onClick={() => setDeleting(c)}
+                      disabled={c.balance > 0}
+                      title={
+                        c.balance > 0
+                          ? "Receive the payment first, then delete"
+                          : undefined
+                      }
+                      aria-label={`Delete ${c.name}`}
+                      className="rounded-md border border-red-700 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -121,6 +182,20 @@ export default function CustomersView({ customers }: { customers: CustomerRow[] 
 
       {adding && (
         <AddCustomerModal onSave={handleSave} onClose={() => setAdding(false)} />
+      )}
+      {editing && (
+        <EditCustomerModal
+          customer={editing}
+          onSave={handleEdit}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {deleting && (
+        <DeleteCustomerModal
+          customerName={deleting.name}
+          onConfirm={handleDelete}
+          onClose={() => setDeleting(null)}
+        />
       )}
       {paying && (
         <ReceivePaymentModal

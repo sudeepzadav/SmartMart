@@ -29,7 +29,8 @@ export async function GET() {
 
     return NextResponse.json(customers);
   } catch (error) {
-    console.error(error);
+    console.error("GET /api/customers failed:", error);
+
     return NextResponse.json(
       { error: "Could not load customers." },
       { status: 500 }
@@ -96,7 +97,7 @@ export async function POST(req: Request) {
   const balance = Math.round(opening * 100) / 100;
 
   try {
-    // Check for duplicate phone numbers.
+    // Check duplicate phone numbers.
     if (phone) {
       const exists = await db.customer.findFirst({
         where: {
@@ -108,7 +109,10 @@ export async function POST(req: Request) {
 
       if (exists) {
         return NextResponse.json(
-          { error: "A customer with this phone number already exists." },
+          {
+            error:
+              "A customer with this phone number already exists.",
+          },
           { status: 409 }
         );
       }
@@ -144,7 +148,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
-    console.error(error);
+    console.error("POST /api/customers failed:", error);
+
     return NextResponse.json(
       { error: "Could not save the customer." },
       { status: 500 }
