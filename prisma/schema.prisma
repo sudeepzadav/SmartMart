@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -30,7 +31,16 @@ enum PurchaseStatus {
   CANCELLED
 }
 
-/* ---------- Existing models ---------- */
+// QR payment statuses for the test payment system
+enum QrPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  COMPLETED
+}
+
+/* ---------- Users ---------- */
 
 model User {
   id           String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -45,9 +55,9 @@ model User {
 
   sales    Sale[]
   expenses Expense[]
-  // FIXED: removed "purchases Purchase[]". Purchase has no user relation any more,
-  // so this field had no opposite side and Prisma rejected the schema.
 }
+
+/* ---------- Categories ---------- */
 
 model Category {
   id        String    @id @default(auto()) @map("_id") @db.ObjectId
@@ -56,6 +66,8 @@ model Category {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 }
+
+/* ---------- Products ---------- */
 
 model Product {
   id          String    @id @default(auto()) @map("_id") @db.ObjectId
@@ -70,10 +82,9 @@ model Product {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  costPrice  Float @default(0)
-  lowStockAt Int   @default(5)
+  costPrice    Float @default(0)
+  lowStockAt   Int   @default(5)
 
-  // FIXED: PurchaseItem.product points here, so Product needs the opposite side
   purchaseItems PurchaseItem[]
 }
 
@@ -81,6 +92,15 @@ model Product {
 
 // One line on a bill, stored inside the Sale document
 type SaleItem {
+  productId String @db.ObjectId
+  name      String
+  price     Float
+  costPrice Float?
+  quantity  Int
+}
+
+// One line on a pending QR payment
+type QrPaymentItem {
   productId String @db.ObjectId
   name      String
   price     Float
@@ -110,7 +130,37 @@ model Sale {
   @@index([createdAt])
 }
 
-/* ---------- Credit (udhar) ---------- */
+/* ---------- QR Payments ---------- */
+
+model QrPayment {
+  id           String          @id @default(auto()) @map("_id") @db.ObjectId
+  reference    String          @unique
+
+  cashierId    String          @db.ObjectId
+  cashierName  String
+
+  customerName String?
+  items        QrPaymentItem[]
+
+  subtotal     Float
+  discount     Float
+  vat          Float
+  total        Float
+
+  status       QrPaymentStatus @default(PENDING)
+
+  saleId       String?         @db.ObjectId
+
+  expiresAt    DateTime
+  paidAt       DateTime?
+  completedAt  DateTime?
+
+  createdAt    DateTime        @default(now())
+
+  @@index([status, expiresAt])
+}
+
+/* ---------- Credit (Udhar) ---------- */
 
 model Customer {
   id        String        @id @default(auto()) @map("_id") @db.ObjectId
@@ -124,7 +174,7 @@ model Customer {
   updatedAt DateTime      @updatedAt
 }
 
-// Ledger: every charge and repayment, so the balance can be checked
+// Ledger: every charge and repayment
 model CreditEntry {
   id         String     @id @default(auto()) @map("_id") @db.ObjectId
   customerId String     @db.ObjectId
@@ -138,7 +188,7 @@ model CreditEntry {
   @@index([customerId, createdAt])
 }
 
-/* ---------- Suppliers and purchases ---------- */
+/* ---------- Suppliers ---------- */
 
 model Supplier {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -147,15 +197,15 @@ model Supplier {
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  // FIXED: removed "purchases Purchase[]". Purchase stores supplierName as text,
-  // so there is no relation to this model.
 }
+
+/* ---------- Purchases ---------- */
 
 model Purchase {
   id           String         @id @default(auto()) @map("_id") @db.ObjectId
   orderNo      String         @unique
   supplierName String
-  status       String         @default("Pending") // Pending | Received | Cancelled
+  status       String         @default("Pending")
   orderDate    DateTime
   receivedAt   DateTime?
   total        Float
@@ -199,8 +249,8 @@ model Expense {
   createdAt   DateTime @default(now())
 }
 
-
 /* ---------- Settings ---------- */
+
 model StoreSetting {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   key       String   @unique
