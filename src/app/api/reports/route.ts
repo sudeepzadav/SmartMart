@@ -1,8 +1,6 @@
 import { buildReport, toCsv } from "@/lib/reports";
 
-// TODO: check the logged-in session here (see src/lib/session.ts) before allowing access.
 
-// GET /api/reports/<report>?from=YYYY-MM-DD&to=YYYY-MM-DD   downloads a CSV file
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ report: string }> }
